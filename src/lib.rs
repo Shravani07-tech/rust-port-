@@ -5,4 +5,4 @@
 
 pub mod version;
 
-pub use version::{Field, ParseError, Section, Version};
+pub use version::{Field, ParseError, Section, TruncateLevel, Version};

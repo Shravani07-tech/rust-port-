@@ -13,7 +13,7 @@
 //! Regenerate with:
 //!   python tools/gen_corpus.py ../source-original tests/corpus.tsv
 
-use semantic_version::{Field, ParseError, Version};
+use semantic_version::{Field, ParseError, TruncateLevel, Version};
 use std::collections::{BTreeSet, HashSet};
 
 const CORPUS: &str = include_str!("corpus.tsv");
@@ -41,6 +41,17 @@ const EXPECTED_FIXTURE_GROUPS: &[(&str, &str, &str)] = &[
     ("test_base.py", "TopLevelTestCase", "invalid_strings"),
     ("test_base.py", "VersionTestCase", "versions"),
     ("test_base.py", "VersionTestCase", "test_stable_ordering"),
+    (
+        "test_base.py",
+        "VersionTestCase",
+        "test_bump_clean_versions",
+    ),
+    (
+        "test_base.py",
+        "VersionTestCase",
+        "test_bump_prerelease_versions",
+    ),
+    ("test_base.py", "VersionTestCase", "test_truncate"),
     ("test_parsing.py", "ParsingTestCase", "invalids"),
     ("test_parsing.py", "ParsingTestCase", "valids"),
     ("test_parsing.py", "ParsingTestCase", "valid_fields"),
@@ -50,7 +61,7 @@ const EXPECTED_FIXTURE_GROUPS: &[(&str, &str, &str)] = &[
 
 /// Total number of `U` rows expected. Pinned so that adding or dropping an
 /// upstream fixture forces a deliberate review instead of drifting silently.
-const EXPECTED_FIXTURE_ROWS: usize = 79;
+const EXPECTED_FIXTURE_ROWS: usize = 90;
 
 fn unhex(s: &str) -> String {
     let bytes: Vec<u8> = s
@@ -224,6 +235,103 @@ fn differential_fields_match_python() {
     assert!(
         mismatches.is_empty(),
         "{} of {} field breakdowns diverged from Python:\n{}",
+        mismatches.len(),
+        checked,
+        mismatches.join("\n")
+    );
+}
+
+/// `next_major`/`next_minor`/`next_patch` match upstream across every parseable
+/// corpus input, mirroring `VersionTestCase.test_bump_clean_versions` and
+/// `test_bump_prerelease_versions`.
+///
+/// Rows whose result would exceed `u64::MAX` are not emitted by the generator
+/// (X3 propagating into `next_*`), so nothing here silently passes on a value
+/// the port cannot represent.
+#[test]
+fn differential_next_matches_python() {
+    let mut mismatches: Vec<String> = Vec::new();
+    let mut checked = 0usize;
+
+    for cols in rows("N") {
+        let input = unhex(cols[1]);
+        if is_known_divergence(&input) {
+            continue;
+        }
+        let v = Version::parse(&input).expect("N rows are parseable");
+
+        let expected = [unhex(cols[2]), unhex(cols[3]), unhex(cols[4])];
+        let actual = [
+            v.next_major().to_string(),
+            v.next_minor().to_string(),
+            v.next_patch().to_string(),
+        ];
+
+        checked += 1;
+        for (i, name) in ["next_major", "next_minor", "next_patch"]
+            .iter()
+            .enumerate()
+        {
+            if actual[i] != expected[i] {
+                mismatches.push(format!(
+                    "{:?}.{}(): python={:?} rust={:?}",
+                    input, name, expected[i], actual[i]
+                ));
+            }
+        }
+    }
+
+    assert!(checked > 0, "corpus contained no next_* rows");
+    assert!(
+        mismatches.is_empty(),
+        "{} bump results diverged from Python across {} versions:\n{}",
+        mismatches.len(),
+        checked,
+        mismatches.join("\n")
+    );
+}
+
+/// `truncate` matches upstream at every level, mirroring
+/// `VersionTestCase.test_truncate`. Column order matches `TRUNCATE_LEVELS` in
+/// the generator: build, prerelease, patch, minor, major.
+#[test]
+fn differential_truncate_matches_python() {
+    let levels = [
+        TruncateLevel::Build,
+        TruncateLevel::Prerelease,
+        TruncateLevel::Patch,
+        TruncateLevel::Minor,
+        TruncateLevel::Major,
+    ];
+    let names = ["build", "prerelease", "patch", "minor", "major"];
+
+    let mut mismatches: Vec<String> = Vec::new();
+    let mut checked = 0usize;
+
+    for cols in rows("T") {
+        let input = unhex(cols[1]);
+        if is_known_divergence(&input) {
+            continue;
+        }
+        let v = Version::parse(&input).expect("T rows are parseable");
+
+        checked += 1;
+        for (i, level) in levels.iter().enumerate() {
+            let expected = unhex(cols[2 + i]);
+            let actual = v.truncate(*level).to_string();
+            if actual != expected {
+                mismatches.push(format!(
+                    "{:?}.truncate({:?}): python={:?} rust={:?}",
+                    input, names[i], expected, actual
+                ));
+            }
+        }
+    }
+
+    assert!(checked > 0, "corpus contained no truncate rows");
+    assert!(
+        mismatches.is_empty(),
+        "{} truncate results diverged from Python across {} versions:\n{}",
         mismatches.len(),
         checked,
         mismatches.join("\n")

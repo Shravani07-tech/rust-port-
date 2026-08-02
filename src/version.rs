@@ -44,6 +44,27 @@ impl Field {
     }
 }
 
+/// Truncation level for [`Version::truncate`].
+///
+/// Upstream takes a string and raises `ValueError` for anything unrecognised
+/// (`base.py:222`). An enum makes that error unrepresentable, so there is no
+/// runtime failure to reproduce; the accepted levels are otherwise identical.
+/// `Patch` is upstream's default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TruncateLevel {
+    /// Keep everything, including build metadata. Returns a copy.
+    Build,
+    /// Keep the prerelease, drop build metadata.
+    Prerelease,
+    /// Keep major/minor/patch, drop prerelease and build. Upstream's default.
+    #[default]
+    Patch,
+    /// Keep major/minor, zero the patch.
+    Minor,
+    /// Keep major, zero minor and patch.
+    Major,
+}
+
 /// Which dot-separated section a parse error refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -380,6 +401,64 @@ impl Version {
     /// semantics (matching `Version.__eq__`).
     pub fn identical(&self, other: &Self) -> bool {
         self == other
+    }
+
+    /// `base.py:133-147`. The next major release.
+    ///
+    /// A prerelease of an already-clean major (`x.0.0-pre`) bumps *to* that
+    /// major rather than past it, because the prerelease is already leading up
+    /// to it. Prerelease and build are always dropped.
+    ///
+    /// Inherits X3: `major` is `u64`, so this overflows where Python would not.
+    pub fn next_major(&self) -> Version {
+        if !self.prerelease.is_empty() && self.minor == 0 && self.patch == 0 {
+            Version::new(self.major, 0, 0)
+        } else {
+            Version::new(self.major + 1, 0, 0)
+        }
+    }
+
+    /// `base.py:149-163`. The next minor release.
+    ///
+    /// A prerelease of an already-clean minor (`x.y.0-pre`) bumps *to* that
+    /// minor. Prerelease and build are always dropped.
+    pub fn next_minor(&self) -> Version {
+        if !self.prerelease.is_empty() && self.patch == 0 {
+            Version::new(self.major, self.minor, 0)
+        } else {
+            Version::new(self.major, self.minor + 1, 0)
+        }
+    }
+
+    /// `base.py:165-179`. The next patch release.
+    ///
+    /// Any prerelease bumps *to* its own patch — `1.0.1-pre` becomes `1.0.1`,
+    /// not `1.0.2`. Prerelease and build are always dropped.
+    pub fn next_patch(&self) -> Version {
+        if !self.prerelease.is_empty() {
+            Version::new(self.major, self.minor, self.patch)
+        } else {
+            Version::new(self.major, self.minor, self.patch + 1)
+        }
+    }
+
+    /// `base.py:181-222`. A copy truncated to the given level.
+    ///
+    /// Upstream's default level is `patch`; use [`TruncateLevel::default()`].
+    pub fn truncate(&self, level: TruncateLevel) -> Version {
+        match level {
+            TruncateLevel::Build => self.clone(),
+            TruncateLevel::Prerelease => Version {
+                major: self.major,
+                minor: self.minor,
+                patch: self.patch,
+                prerelease: self.prerelease.clone(),
+                build: Vec::new(),
+            },
+            TruncateLevel::Patch => Version::new(self.major, self.minor, self.patch),
+            TruncateLevel::Minor => Version::new(self.major, self.minor, 0),
+            TruncateLevel::Major => Version::new(self.major, 0, 0),
+        }
     }
 }
 
@@ -755,6 +834,105 @@ mod tests {
     /// Python's `sorted()` uses `__lt__`, which ignores build; `precedence_key`
     /// is the opt-in key that consults it. Both are reproduced here via
     /// `sort_by`, since dropping `Ord` also drops plain `.sort()`.
+    /// Mirrors `VersionTestCase.test_bump_clean_versions` (base.py tests
+    /// 246-321). Upstream asserts each field explicitly rather than comparing
+    /// versions, because `==` ignores neither prerelease nor build here; the
+    /// same is done below so a dropped prerelease cannot hide.
+    #[test]
+    fn bump_clean_versions() {
+        let cases = [
+            ("1.0.0+build", (2, 0, 0), (1, 1, 0), (1, 0, 1)),
+            ("1.1.0+build", (2, 0, 0), (1, 2, 0), (1, 1, 1)),
+            ("1.0.1+build", (2, 0, 0), (1, 1, 0), (1, 0, 2)),
+        ];
+        for (text, major, minor, patch) in cases {
+            let v = v(text);
+            for (got, want, what) in [
+                (v.next_major(), major, "next_major"),
+                (v.next_minor(), minor, "next_minor"),
+                (v.next_patch(), patch, "next_patch"),
+            ] {
+                assert_eq!(
+                    (got.major, got.minor, got.patch),
+                    want,
+                    "{}.{}()",
+                    text,
+                    what
+                );
+                assert!(
+                    got.prerelease.is_empty(),
+                    "{}.{}() kept prerelease",
+                    text,
+                    what
+                );
+                assert!(got.build.is_empty(), "{}.{}() kept build", text, what);
+            }
+        }
+    }
+
+    /// Mirrors `VersionTestCase.test_bump_prerelease_versions` (base.py tests
+    /// 322-397). The asymmetry is the point: a prerelease of an already-clean
+    /// component bumps *to* that component rather than past it, so
+    /// `1.0.0-pre.next_major()` is `1.0.0`, not `2.0.0`.
+    #[test]
+    fn bump_prerelease_versions() {
+        let cases = [
+            ("1.0.0-pre+build", (1, 0, 0), (1, 0, 0), (1, 0, 0)),
+            ("1.1.0-pre+build", (2, 0, 0), (1, 1, 0), (1, 1, 0)),
+            ("1.0.1-pre+build", (2, 0, 0), (1, 1, 0), (1, 0, 1)),
+        ];
+        for (text, major, minor, patch) in cases {
+            let v = v(text);
+            for (got, want, what) in [
+                (v.next_major(), major, "next_major"),
+                (v.next_minor(), minor, "next_minor"),
+                (v.next_patch(), patch, "next_patch"),
+            ] {
+                assert_eq!(
+                    (got.major, got.minor, got.patch),
+                    want,
+                    "{}.{}()",
+                    text,
+                    what
+                );
+                assert!(
+                    got.prerelease.is_empty(),
+                    "{}.{}() kept prerelease",
+                    text,
+                    what
+                );
+                assert!(got.build.is_empty(), "{}.{}() kept build", text, what);
+            }
+        }
+    }
+
+    /// Mirrors `VersionTestCase.test_truncate` (base.py tests 398-406).
+    #[test]
+    fn truncate_levels() {
+        let v = v("3.2.1-pre+build");
+
+        // Upstream compares with ==, which is build-sensitive here, so the
+        // "build" level must reproduce every field.
+        assert_eq!(v.truncate(TruncateLevel::Build), v);
+        assert!(v.truncate(TruncateLevel::Build).identical(&v));
+
+        assert!(v
+            .truncate(TruncateLevel::Prerelease)
+            .identical(&Version::parse("3.2.1-pre").unwrap()));
+        assert!(v
+            .truncate(TruncateLevel::Patch)
+            .identical(&Version::parse("3.2.1").unwrap()));
+        assert!(v
+            .truncate(TruncateLevel::Minor)
+            .identical(&Version::parse("3.2.0").unwrap()));
+        assert!(v
+            .truncate(TruncateLevel::Major)
+            .identical(&Version::parse("3.0.0").unwrap()));
+
+        // `v.truncate()` with no argument is `patch` upstream.
+        assert_eq!(TruncateLevel::default(), TruncateLevel::Patch);
+    }
+
     #[test]
     fn sorts_into_semver_order() {
         let mut versions: Vec<Version> = [

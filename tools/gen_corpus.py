@@ -185,9 +185,39 @@ UPSTREAM_ATTRS = [
 # verified by extracting every string constant from that function.
 TB_STABLE_ORDERING = ('0.1.0', '0.1.0+a', '0.1.0+a.1', '0.1.1-a1')
 
+# tests/test_base.py :: VersionTestCase.test_bump_clean_versions (lines 246-321)
+TB_BUMP_CLEAN = (
+    '1.0.0+build', '1.0.0+build', '1.0.0+build',
+    '1.1.0+build', '1.1.0+build', '1.1.0+build',
+    '1.0.1+build', '1.0.1+build', '1.0.1+build',
+)
+
+# tests/test_base.py :: VersionTestCase.test_bump_prerelease_versions (322-397)
+TB_BUMP_PRERELEASE = (
+    '1.0.0-pre+build', '1.0.0-pre+build', '1.0.0-pre+build',
+    '1.1.0-pre+build', '1.1.0-pre+build', '1.1.0-pre+build',
+    '1.0.1-pre+build', '1.0.1-pre+build', '1.0.1-pre+build',
+)
+
+# tests/test_base.py :: VersionTestCase.test_truncate (lines 398-406).
+# Mixed: version strings and truncation level names, in source order.
+TB_TRUNCATE = (
+    '3.2.1-pre+build', 'build', 'build', 'prerelease', '3.2.1-pre',
+    'patch', '3.2.1', '3.2.1', 'minor', '3.2.0', 'major', '3.0.0',
+)
+
 UPSTREAM_FUNC_STRINGS = [
     ("test_base.py", "VersionTestCase", "test_stable_ordering", TB_STABLE_ORDERING),
+    ("test_base.py", "VersionTestCase", "test_bump_clean_versions", TB_BUMP_CLEAN),
+    ("test_base.py", "VersionTestCase", "test_bump_prerelease_versions", TB_BUMP_PRERELEASE),
+    ("test_base.py", "VersionTestCase", "test_truncate", TB_TRUNCATE),
 ]
+
+# The truncation levels upstream accepts (base.py:181-222), in the order the
+# corpus records them.
+TRUNCATE_LEVELS = ('build', 'prerelease', 'patch', 'minor', 'major')
+
+U64_MAX = 18446744073709551615
 
 # Upstream fixtures deliberately NOT ported, with the reason. Recorded here so
 # the exclusions are reviewable rather than invisible.
@@ -284,10 +314,14 @@ def verify_fixtures():
         tree = _load_tree(filename)
         cls = _find_class(tree, class_name)
         fn = _find_func(cls, func)
-        actual = tuple(
-            n.value for n in ast.walk(fn)
+        nodes = [
+            n for n in ast.walk(fn)
             if isinstance(n, ast.Constant) and isinstance(n.value, str)
-        )
+        ]
+        # ast.walk is breadth-first; sort to source order so the comparison is
+        # against what a reader of the file would see.
+        nodes.sort(key=lambda n: (n.lineno, n.col_offset))
+        actual = tuple(n.value for n in nodes)
         if actual != copy:
             problems.append(
                 "%s::%s.%s string constants differ\n  upstream: %r\n  copy    : %r"
@@ -403,6 +437,11 @@ def upstream_rows():
     add("test_base.py", "TopLevelTestCase", "invalid_strings", TB_INVALID_STRINGS)
     add("test_base.py", "VersionTestCase", "versions", TB_VERSION_FIELDS.keys())
     add("test_base.py", "VersionTestCase", "test_stable_ordering", TB_STABLE_ORDERING)
+    add("test_base.py", "VersionTestCase", "test_bump_clean_versions", TB_BUMP_CLEAN)
+    add("test_base.py", "VersionTestCase", "test_bump_prerelease_versions", TB_BUMP_PRERELEASE)
+    # Only the version strings; the rest of TB_TRUNCATE are level names.
+    add("test_base.py", "VersionTestCase", "test_truncate",
+        [s for s in TB_TRUNCATE if s not in TRUNCATE_LEVELS])
     for a, b, _ in TB_TOPLEVEL_VERSIONS:
         rows.append(("test_base.py", "TopLevelTestCase", "versions", a))
         rows.append(("test_base.py", "TopLevelTestCase", "versions", b))
@@ -455,6 +494,28 @@ def main():
         except ValueError as exc:
             out.append("P\t%s\t%s\t" % (hx(s), kind_of(exc)))
 
+    # N/T rows: bump and truncate results, recorded from upstream.
+    #
+    # next_major() on a version whose major is u64::MAX would produce a value
+    # the Rust port cannot represent, so those rows are skipped rather than
+    # emitted as a false expectation. This is X3 propagating into next_*; see
+    # DECISIONS.md.
+    skipped_overflow = 0
+    for s in parse_cases():
+        try:
+            v = Version(s)
+        except ValueError:
+            continue
+
+        bumps = (v.next_major(), v.next_minor(), v.next_patch())
+        if any(b.major > U64_MAX or b.minor > U64_MAX or b.patch > U64_MAX for b in bumps):
+            skipped_overflow += 1
+        else:
+            out.append("N\t%s\t%s" % (hx(s), "\t".join(hx(str(b)) for b in bumps)))
+
+        truncations = [v.truncate(level) for level in TRUNCATE_LEVELS]
+        out.append("T\t%s\t%s" % (hx(s), "\t".join(hx(str(t)) for t in truncations)))
+
     parsed = [(s, Version(s)) for s in cmp_cases()]
     for sa, a in parsed:
         for sb, b in parsed:
@@ -473,7 +534,11 @@ def main():
     print("  U (upstream fixtures) : %d" % sum(1 for r in out if r[0] == "U"))
     print("  P (parse)             : %d" % sum(1 for r in out if r[0] == "P"))
     print("  F (fields)            : %d" % sum(1 for r in out if r[0] == "F"))
+    print("  N (next_major/minor/patch): %d" % sum(1 for r in out if r[0] == "N"))
+    print("  T (truncate)          : %d" % sum(1 for r in out if r[0] == "T"))
     print("  C (comparisons)       : %d" % sum(1 for r in out if r[0] == "C"))
+    if skipped_overflow:
+        print("  (%d N rows skipped: next_* would exceed u64::MAX -- X3)" % skipped_overflow)
 
 
 if __name__ == "__main__":
