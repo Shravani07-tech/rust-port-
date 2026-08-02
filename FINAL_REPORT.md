@@ -52,27 +52,34 @@ target directory.
 | Build | `cargo build` | pass |
 | Format | `cargo fmt --check` | pass |
 | Lint | `cargo clippy --all-targets -- -D warnings` | pass |
-| Tests | `cargo test` | **25 passed, 0 failed** |
+| Tests | `cargo test` | **30 passed, 0 failed** |
+| Demo | `cargo run --example demo` | exit 0 |
 
 ### Test breakdown
 
 | suite | count | covers |
 | --- | --- | --- |
-| Unit (`src/version.rs`) | 20 | parsing, error ordering, `Display` round-trip, SemVer §11 precedence with semver.org examples |
-| Differential (`tests/differential.rs`) | 5 | equivalence with recorded Python behavior |
+| Unit (`src/version.rs`) | 23 | parsing, error ordering, `Display` round-trip, SemVer §11 precedence with semver.org examples, bumping, truncation |
+| Differential (`tests/differential.rs`) | 7 | equivalence with recorded Python behavior |
 
 ### Corpus coverage
 
 | category | rows | asserted | failed |
 | --- | --- | --- | --- |
-| Upstream fixtures (`U`) | 79 | 79 | 0 |
-| Parse outcomes (`P`) | 143 | 140 compared + 3 asserted as known divergences | 0 |
-| Field breakdowns (`F`) | 81 | 78 compared + 3 skipped (known divergence) | 0 |
-| Comparison pairs (`C`) | 3600 | 3600 | 0 |
-| **Total** | **3903** | **3903** | **0** |
+| Upstream fixtures (`U`) | 90 | 90 | 0 |
+| Parse outcomes (`P`) | 154 | 151 compared + 3 asserted as known divergences | 0 |
+| Field breakdowns (`F`) | 92 | 89 compared + 3 skipped (known divergence) | 0 |
+| Bump results (`N`) | 89 | 89 × 3 methods | 0 |
+| Truncation results (`T`) | 92 | 92 × 5 levels | 0 |
+| Comparison pairs (`C`) | 5041 | 5041 | 0 |
+| **Total** | **5558** | **5558** | **0** |
 
-The 3600 comparison pairs assert all six operators (`==`, `!=`, `<`, `<=`, `>`,
-`>=`) against upstream — 21600 individual operator comparisons, all matching.
+The 5041 comparison pairs assert all six operators (`==`, `!=`, `<`, `<=`, `>`,
+`>=`) against upstream — 30246 individual operator comparisons, all matching.
+
+3 `N` rows are deliberately not emitted: `next_major()` on those inputs would
+exceed `u64::MAX`, so recording an expectation would be recording one the port
+cannot meet. This is X3 propagating into `next_*`; see DECISIONS.md D9.
 
 ### Reproducibility
 
@@ -117,6 +124,7 @@ Full rationale in [DECISIONS.md](DECISIONS.md). Summary:
 | **D6** | **`PartialEq` is build-sensitive, `PartialOrd` is not, and `Ord` is deliberately unimplemented** — reproducing Python's mutually inconsistent operators. The most consequential decision in the port. |
 | D7 | One trailing newline is accepted, because Python's `$` matches before it. Found by the differential harness. |
 | D8 | Upstream fixtures imported verbatim and proved identical by AST comparison; both verifiers negative-tested. |
+| D9 | `next_major`/`next_minor`/`next_patch`/`truncate` ported; a prerelease of an already-clean component bumps *to* it, not past it. |
 
 ### On D6
 
@@ -141,6 +149,29 @@ exactly this matrix — a design where `Eq` ignored build would fail it.
 
 ---
 
+## 4b. Coverage against the original Python test suite
+
+The original suite has **70 test methods**. It has **never been executed against
+this port** — there is no PyO3/maturin bridge, and building one was out of scope
+for the available time. What follows is a static mapping of which upstream tests
+the port's behavior would satisfy, stated so the gap is explicit rather than
+implied.
+
+| file | methods | port status |
+| --- | --- | --- |
+| `test_parsing.py` `ParsingTestCase` | 3 | 2 covered by equivalent Rust tests (`test_invalid`, `test_simple`); `test_kwargs` needs the kwargs constructor |
+| `test_parsing.py` `ComparisonTestCase` | 2 | both covered (`test_comparisons`, `test_unordered`) |
+| `test_base.py` `TopLevelTestCase` | 4 | 2 covered (`test_validate_valid`, `test_validate_invalid`); `test_compare` needs `compare()`; `test_match` needs Spec |
+| `test_base.py` `VersionTestCase` | 13 | 6 covered (parsing, str, compare-to-self, both bump tests, truncate); 4 need `partial=True`; `test_hash`, `test_invalid_comparisons`, `test_subclass` are Python-semantics-specific |
+| `test_base.py` `SpecItemTestCase` / `CoerceTestCase` / `SpecTestCase` | 20 | **0** — Phase 2 |
+| `test_match.py`, `test_npm.py`, `test_spec.py` | 12 | **0** — Phase 2 |
+| `test_django.py` | 16 | **0** — out of scope by instruction |
+| **Total** | **70** | **~10 behaviorally covered, 22 Version-scoped, 48 require Phase 2 or Django** |
+
+"Covered" means an equivalent assertion exists in the Rust suite or the
+differential corpus, not that the Python test was executed. See §5 for what
+completing the bridge requires.
+
 ## 5. Remaining limitations
 
 | limitation | impact | status |
@@ -148,9 +179,28 @@ exactly this matrix — a design where `Eq` ignored build would fail it.
 | X2 — non-ASCII digits rejected | none on the original test suite | accepted, documented, asserted |
 | X3 — `u64` bounds on core components | none on the original test suite | accepted, documented, asserted |
 | No `Ord` | `.sort()` / `BTreeMap` unavailable; use `sort_by` with the provided comparators | deliberate, see D6 |
+| **Original Python tests never executed** | no PyO3/maturin bridge exists; validation is Rust tests + corpus only | see below |
 | Phase 2 not started | `Spec`/`Range`/`coerce`/`partial` unimplemented | out of scope by design |
+| Kwargs constructor absent | `Version(major=…, minor=…)` unavailable; blocks `test_kwargs` | ~30 min if wanted |
 | Commit history groups by concern | D6 and D7 land in one commit rather than as separate behavioral changes | cosmetic; files already existed in final form when the repo was initialised |
 | `LICENSE` carries only upstream's copyright line | the port author may wish to add their own attribution line | one-line change if desired |
+
+### What completing the Python bridge requires
+
+Not attempted; recorded so the remaining work is costed rather than vague.
+
+1. **Infrastructure** — `pyo3` + `maturin`, `pyproject.toml`,
+   `crate-type = ["cdylib"]`, a `#[pymodule]`. The wheel must install under the
+   distribution name `semantic_version`, because upstream's `__init__.py` calls
+   `importlib.metadata.version("semantic_version")` and raises
+   `PackageNotFoundError` otherwise.
+2. **Phase 1 API gaps** blocking even the Version-scoped tests: `partial=True`,
+   the kwargs constructor, `__repr__` emitting `Version('1.2.3')`, `__iter__`,
+   `precedence_key` as a property, and rich comparisons returning
+   `NotImplemented` for non-`Version` operands so `test_invalid_comparisons`
+   gets its `TypeError`.
+3. **Phase 2** — 48 of 70 tests need `Spec`/`SimpleSpec`/`NpmSpec`/`SpecItem`/
+   `Range`/`coerce`, or Django.
 
 ### Environment note
 
@@ -168,7 +218,7 @@ ordinary `cargo test` works normally, as confirmed by the clean-checkout runs.
 | 1 | Builds from a clean checkout | PASS | fresh `git clone` + clean target dir, `cargo build` exit 0 |
 | 2 | `cargo fmt` passes | PASS | `cargo fmt --check` exit 0 on clean checkout |
 | 3 | `cargo clippy --all-targets -D warnings` passes | PASS | exit 0 on clean checkout |
-| 4 | `cargo test` passes | PASS | 25 passed, 0 failed |
+| 4 | `cargo test` passes | PASS | 30 passed, 0 failed |
 | 5 | All known divergences documented | PASS | X2, X3 in `DECISIONS.md`, asserted in `KNOWN_DIVERGENCES` |
 | 6 | `DECISIONS.md` complete | PASS | D1–D8, X1–X3, exclusions, upstream confirmation |
 | 7 | `README.md` has build and run instructions | PASS | build, test, lint, regenerate, usage; examples compile-verified |
