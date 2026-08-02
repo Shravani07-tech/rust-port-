@@ -116,6 +116,21 @@ placement still falls through to the same rejection path.
 Both are asserted explicitly in `tests/differential.rs::KNOWN_DIVERGENCES`, so
 if either ever stops diverging the test fails rather than silently drifting.
 
+**Both accepted as permanent.** The original test suite was scanned for
+coverage of either behavior — all 10 `.py` files under `source-original/tests/`,
+checked four ways: raw non-ASCII bytes, unicode escape sequences
+(`\u` / `\U` / `\N{` / `\x` / `chr(` / `unicodedata`, which would produce
+non-ASCII digits at runtime from pure-ASCII source), every integer literal, and
+every string literal AST-evaluated then scanned for `Nd`-category characters and
+for digit runs exceeding `u64::MAX`.
+
+Result: **zero hits for either**. The largest numeric value anywhere in the
+suite is `9999` (`test_base.py:524`, `'1.9.9999'`, a `Spec`-matching fixture),
+leaving ~1.8e15 of headroom against `u64::MAX`. Neither divergence is reachable
+by upstream's tests, and both fixes are costly — X2 means abandoning the SemVer
+grammar to chase a Python `re` quirk, X3 means abandoning the `u64` field types
+Phase 1 specifies.
+
 #### X1. RESOLVED — see D6. `==` now matches `__eq__` exactly.
 
 #### X2. Unicode digits rejected
@@ -131,10 +146,35 @@ Python ints are unbounded; `18446744073709551616.0.0` parses there and returns
 Fixable by switching the fields to a bignum or a string-backed comparison, at
 the cost of the `u64` field types specified for Phase 1.
 
+### Upstream test coverage worth knowing about
+
+`tests/test_parsing.py:127-140` (`test_unordered`) asserts the exact operator
+matrix D6 implements, over `1.0.0-rc.1` vs `1.0.0-rc.1+build.1`, `1.0.0` vs
+`1.0.0+0.3.7`, and four `1.3.7+build*` variants:
+
+    assertFalse(v1 == v2);  assertTrue(v1 != v2)
+    assertFalse(v1 <  v2);  assertTrue(v1 <= v2)
+    assertFalse(v2 >  v1);  assertTrue(v2 >= v1)
+
+So D6 is confirmed by upstream's own suite, not just by reading base.py. The
+earlier design (option A, `Eq` ignoring build) would have failed
+`assertFalse(v1 == v2)` on every pair here.
+
+**TODO:** these exact fixtures are not yet in `tests/corpus.tsv` — the corpus
+covers the same semantics via other pairs, but adding upstream's literal cases
+would be cheap direct coverage. Also worth importing `test_parsing.py`'s
+`invalids`/`valids` lists (`'0.1.4a'`, `'0.1.2-rc23,1'`,
+`'0.1.2+build42-12.2012-01-01.12h23'`, ...). `Version(None)` has no `FromStr`
+equivalent and is not portable.
+
 ### Blockers
 
-- **Not a git repository.** `rust-port/` is untracked, so "keep commits small"
-  cannot be honored. Needs `git init` (not run — outside what was asked).
+- RESOLVED — `rust-port/` is now a git repository with the work in four
+  logical commits.
 - `cargo` cannot create `target/` inside the project directory (sandbox denies
   it); builds run with `CARGO_TARGET_DIR` pointed at a scratch path. Does not
   affect the code, only how the build is invoked here.
+- `tests/corpus.tsv` is committed with LF and git will check it out as CRLF on
+  Windows. Harmless — `str::lines()` splits on both `\n` and `\r\n`, and all
+  corpus payloads are hex-encoded — but a `.gitattributes` marking the file
+  `-text` would remove the question entirely.
