@@ -20,6 +20,16 @@ parsing behavior — several choices here are deliberate and counter-idiomatic.
 | Dependencies | **none** — the crate has zero third-party dependencies |
 | Python 3 | *only* to regenerate the differential corpus; not needed to build or test |
 
+## Demo
+
+```sh
+cargo run --example demo
+```
+
+A runnable tour: parsing, upstream-matching error messages, SemVer §11
+precedence, the build-metadata operator matrix that explains why `Ord` is
+absent, sorting, bumping/truncation, and both known divergences.
+
 ## Build
 
 ```sh
@@ -34,10 +44,11 @@ cargo test
 
 This runs two suites:
 
-- **20 unit tests** in `src/version.rs` — parsing, display round-trip, and the
-  SemVer 2.0.0 §11 precedence rules with examples taken from semver.org.
-- **5 differential tests** in `tests/differential.rs` — assert the port against
-  behavior *recorded from the actual Python implementation*, covering 3903
+- **23 unit tests** in `src/version.rs` — parsing, display round-trip, SemVer
+  2.0.0 §11 precedence with examples taken from semver.org, and
+  bumping/truncation.
+- **7 differential tests** in `tests/differential.rs` — assert the port against
+  behavior *recorded from the actual Python implementation*, covering 5558
   corpus cases.
 
 ## Lint and format
@@ -114,7 +125,8 @@ versions.sort_by(Version::cmp_with_build);
 
 ```
 src/lib.rs              crate root, re-exports
-src/version.rs          Version, ParseError, and all 20 unit tests
+src/version.rs          Version, ParseError, TruncateLevel, and all unit tests
+examples/demo.rs        runnable tour (cargo run --example demo)
 tests/differential.rs   differential tests against recorded Python behavior
 tests/corpus.tsv        3903 recorded cases (generated; committed)
 tools/gen_corpus.py     corpus generator + upstream fixture verifier

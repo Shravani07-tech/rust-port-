@@ -145,6 +145,40 @@ This preserves Python behavior because the strip is applied only where `$` would
 have matched, and every other newline placement still falls through to the same
 rejection path.
 
+## D9. `next_major`/`next_minor`/`next_patch` and `truncate`
+
+Ported from `base.py:133-222`. These are `Version` methods, so they are Phase 1
+scope, and upstream tests them in `test_bump_clean_versions`,
+`test_bump_prerelease_versions`, and `test_truncate`.
+
+The behavior that is easy to get wrong, preserved exactly: **a prerelease of an
+already-clean component bumps *to* that component rather than past it.**
+
+| version | `next_major` | `next_minor` | `next_patch` |
+| --- | --- | --- | --- |
+| `1.0.0+build` | 2.0.0 | 1.1.0 | 1.0.1 |
+| `1.0.0-pre+build` | **1.0.0** | **1.0.0** | **1.0.0** |
+| `1.1.0-pre+build` | 2.0.0 | **1.1.0** | **1.1.0** |
+| `1.0.1-pre+build` | 2.0.0 | 1.1.0 | **1.0.1** |
+
+All three always drop prerelease and build, because upstream constructs the
+result via the kwargs constructor without passing either.
+
+`truncate` takes a `TruncateLevel` enum rather than upstream's string. This
+makes the `ValueError` for an unrecognised level (`base.py:222`)
+unrepresentable, so there is no runtime failure to reproduce; the accepted
+levels and their semantics are otherwise identical, and `Patch` is the default
+as upstream.
+
+**X3 propagates into `next_*`.** `next_major()` on a version whose major is
+`u64::MAX` would overflow. The corpus generator skips emitting rows for those
+inputs rather than recording an expectation the port cannot meet; 3 rows are
+skipped on the current corpus.
+
+Verified by `differential_next_matches_python` (89 versions × 3 methods) and
+`differential_truncate_matches_python` (92 versions × 5 levels), both recorded
+from upstream.
+
 ## D8. Upstream fixtures imported verbatim, and verified
 
 All Phase 1 fixture lists are copied literally into `tools/gen_corpus.py` — not
