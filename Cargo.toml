@@ -1,0 +1,8 @@
+[package]
+name = "semantic-version"
+version = "0.1.0"
+edition = "2021"
+description = "Rust port of python-semanticversion (rbarrois/python-semanticversion) - Phase 1: core Version type"
+license = "BSD-2-Clause"
+
+[dependencies]
