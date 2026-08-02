@@ -16,12 +16,13 @@ MSVC was absent, and the GNU host bundles its own linker).
 
 - `cargo build` — clean
 - `cargo clippy --all-targets -- -D warnings` — clean
-- `cargo test` — 20 unit + 2 differential, all passing
+- `cargo test` — 20 unit + 5 differential, all passing
 
 Behavior is checked against upstream by **execution**, not by reading:
 `tools/gen_corpus.py` loads `base.py` directly and records what it actually
-does for 115 parse inputs and all 1681 ordered pairs of 41 versions;
-`tests/differential.rs` asserts the Rust port reproduces it. Regenerate with:
+does across 3903 corpus rows — 79 upstream fixtures, 143 parse inputs, 81 field
+breakdowns, and all 3600 ordered pairs of 60 versions; `tests/differential.rs`
+asserts the Rust port reproduces it. Regenerate with:
 
     python tools/gen_corpus.py ../source-original tests/corpus.tsv
 
@@ -160,17 +161,52 @@ So D6 is confirmed by upstream's own suite, not just by reading base.py. The
 earlier design (option A, `Eq` ignoring build) would have failed
 `assertFalse(v1 == v2)` on every pair here.
 
-**TODO:** these exact fixtures are not yet in `tests/corpus.tsv` — the corpus
-covers the same semantics via other pairs, but adding upstream's literal cases
-would be cheap direct coverage. Also worth importing `test_parsing.py`'s
-`invalids`/`valids` lists (`'0.1.4a'`, `'0.1.2-rc23,1'`,
-`'0.1.2+build42-12.2012-01-01.12h23'`, ...). `Version(None)` has no `FromStr`
-equivalent and is not portable.
+DONE — see D8. These fixtures are now in the corpus verbatim, and
+`upstream_test_unordered_semantics` asserts them in upstream's own shape.
+
+#### D8. Upstream fixtures imported verbatim, and verified
+
+All Phase 1 fixture lists are copied literally into `tools/gen_corpus.py` — not
+normalised, not regenerated, not simplified — and then **proved** identical to
+the originals by `verify_fixtures()`, which AST-parses the upstream test files
+and compares literal-for-literal. Any transcription error or upstream drift
+aborts generation with exit code 2. Negative-tested two ways: a one-character
+edit to a fixture string and a dropped tuple element both fail loudly.
+
+Groups imported (10, all verified):
+
+| file | class | attribute |
+| --- | --- | --- |
+| test_base.py | TopLevelTestCase | `versions`, `valid_strings`, `invalid_strings` |
+| test_base.py | VersionTestCase | `versions`, `test_stable_ordering` |
+| test_parsing.py | ParsingTestCase | `invalids`, `valids`, `valid_fields` |
+| test_parsing.py | ComparisonTestCase | `order`, `unordered` |
+
+The generator emits them as `U` rows carrying provenance, and
+`corpus_covers_every_upstream_fixture` asserts the expected group set, a pinned
+fixture count, that every fixture reaches the parse corpus, and that every
+parseable one reaches the comparison matrix. Negative-tested: dropping the
+`unordered` group makes it fail and names the missing group.
+
+Also added `F` rows — full field breakdowns (major/minor/patch + prerelease and
+build identifier lists), mirroring `VersionTestCase.test_parsing`. Previously
+only `str()` round-trip was checked, which could mask a mis-split identifier
+list that happened to re-render correctly.
+
+Deliberately **not** ported, recorded in `gen_corpus.py`:
+`VersionTestCase.partial_versions` and `test_hash` (both `partial=True`, out of
+Phase 1 scope); `test_invalid_comparisons` (compares `Version` to `str` — Rust
+rejects that at compile time, so there is no runtime `TypeError` to reproduce);
+`ParsingTestCase.invalids[0]` is `None`, which hits upstream's "Call either
+Version('1.2.3') or Version(major=1, ...)" branch and has no `FromStr`
+equivalent; `valid_fields` kwargs construction (kwargs constructor is not
+Phase 1); all `SpecItem`/`Coerce`/`Spec` fixtures (Phase 2).
 
 ### Blockers
 
-- RESOLVED — `rust-port/` is now a git repository with the work in four
+- RESOLVED — `rust-port/` is now a git repository with the work in small
   logical commits.
+- RESOLVED — upstream fixtures are imported verbatim and verified; see D8.
 - `cargo` cannot create `target/` inside the project directory (sandbox denies
   it); builds run with `CARGO_TARGET_DIR` pointed at a scratch path. Does not
   affect the code, only how the build is invoked here.
