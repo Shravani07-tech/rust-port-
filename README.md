@@ -147,7 +147,9 @@ examples/demo.rs        runnable tour (cargo run --example demo)
 tests/differential.rs   differential tests against recorded Python behavior
 tests/corpus.tsv        3903 recorded cases (generated; committed)
 tools/gen_corpus.py     corpus generator + upstream fixture verifier
+EQUIVALENCE_REPORT.md   full API/rule/corpus/test equivalence evidence
 DECISIONS.md            engineering decisions and known divergences
+BRIDGE.md               PyO3 bridge and upstream Python test results
 CHANGELOG.md            chronological log
 FINAL_REPORT.md         release audit
 ```

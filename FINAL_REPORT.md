@@ -16,6 +16,8 @@ A zero-dependency Rust crate implementing the core `Version` type:
 | Differential tests against recorded Python behavior | `tests/differential.rs` |
 | Recorded upstream behavior, 3903 cases | `tests/corpus.tsv` |
 | Corpus generator and upstream fixture verifier | `tools/gen_corpus.py` |
+| Full equivalence evidence (API map, rules, corpus, coverage) | `EQUIVALENCE_REPORT.md` |
+| PyO3 bridge and upstream Python test results | `BRIDGE.md` |
 | Decisions, divergences, rationale | `DECISIONS.md` |
 | Build/test/usage instructions | `README.md` |
 | Chronological log | `CHANGELOG.md` |
