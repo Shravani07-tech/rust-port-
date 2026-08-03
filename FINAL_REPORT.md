@@ -151,26 +151,32 @@ exactly this matrix — a design where `Eq` ignored build would fail it.
 
 ## 4b. Coverage against the original Python test suite
 
-The original suite has **70 test methods**. It has **never been executed against
-this port** — there is no PyO3/maturin bridge, and building one was out of scope
-for the available time. What follows is a static mapping of which upstream tests
-the port's behavior would satisfy, stated so the gap is explicit rather than
-implied.
+The original suite has **70 test methods**. A minimal PyO3 bridge now executes
+the Version-scoped subset against the Rust implementation directly:
 
-| file | methods | port status |
+```
+supported   : 14 run, 14 passed, 0 failed, 0 errored
+unsupported : 8 reported, not implemented
+```
+
+The tests are the **original files, unmodified** — copied and SHA-256-verified
+before each run — and the runner refuses to report unless it can prove the Rust
+extension is what is under test. See [BRIDGE.md](BRIDGE.md).
+
+| file | methods | executed against Rust |
 | --- | --- | --- |
-| `test_parsing.py` `ParsingTestCase` | 3 | 2 covered by equivalent Rust tests (`test_invalid`, `test_simple`); `test_kwargs` needs the kwargs constructor |
-| `test_parsing.py` `ComparisonTestCase` | 2 | both covered (`test_comparisons`, `test_unordered`) |
-| `test_base.py` `TopLevelTestCase` | 4 | 2 covered (`test_validate_valid`, `test_validate_invalid`); `test_compare` needs `compare()`; `test_match` needs Spec |
-| `test_base.py` `VersionTestCase` | 13 | 6 covered (parsing, str, compare-to-self, both bump tests, truncate); 4 need `partial=True`; `test_hash`, `test_invalid_comparisons`, `test_subclass` are Python-semantics-specific |
-| `test_base.py` `SpecItemTestCase` / `CoerceTestCase` / `SpecTestCase` | 20 | **0** — Phase 2 |
-| `test_match.py`, `test_npm.py`, `test_spec.py` | 12 | **0** — Phase 2 |
-| `test_django.py` | 16 | **0** — out of scope by instruction |
-| **Total** | **70** | **~10 behaviorally covered, 22 Version-scoped, 48 require Phase 2 or Django** |
+| `test_parsing.py` `ParsingTestCase` | 3 | **2 pass**; `test_kwargs` needs the kwargs constructor |
+| `test_parsing.py` `ComparisonTestCase` | 2 | **2 pass** |
+| `test_base.py` `TopLevelTestCase` | 4 | **3 pass**; `test_match` needs Spec |
+| `test_base.py` `VersionTestCase` | 13 | **7 pass**; 4 need `partial=True`, 1 needs subclass construction, 1 needs `precedence_key` |
+| `test_base.py` `SpecItemTestCase` / `CoerceTestCase` / `SpecTestCase` | 20 | 0 — Phase 2, not attempted |
+| `test_match.py`, `test_npm.py`, `test_spec.py` | 12 | 0 — Phase 2, not attempted |
+| `test_django.py` | 16 | 0 — out of scope by instruction |
+| **Total** | **70** | **14 passing, 8 unsupported and reported, 48 not attempted** |
 
-"Covered" means an equivalent assertion exists in the Rust suite or the
-differential corpus, not that the Python test was executed. See §5 for what
-completing the bridge requires.
+These are real executions of the upstream tests, not equivalence arguments. The
+Rust-native suite (30 tests) and the 5558-case differential corpus remain the
+primary validation; the bridge is confirmation from the other direction.
 
 ## 5. Remaining limitations
 
@@ -179,28 +185,29 @@ completing the bridge requires.
 | X2 — non-ASCII digits rejected | none on the original test suite | accepted, documented, asserted |
 | X3 — `u64` bounds on core components | none on the original test suite | accepted, documented, asserted |
 | No `Ord` | `.sort()` / `BTreeMap` unavailable; use `sort_by` with the provided comparators | deliberate, see D6 |
-| **Original Python tests never executed** | no PyO3/maturin bridge exists; validation is Rust tests + corpus only | see below |
+| 8 Version-scoped upstream tests unsupported | need `partial=True`, kwargs constructor, subclass construction, or `precedence_key` | reported, not faked — see BRIDGE.md |
+| Bridge pins pyo3 0.24 | 0.25+ need dlltool + an assembler on this windows-gnu host | documented; relax on an MSVC host |
 | Phase 2 not started | `Spec`/`Range`/`coerce`/`partial` unimplemented | out of scope by design |
 | Kwargs constructor absent | `Version(major=…, minor=…)` unavailable; blocks `test_kwargs` | ~30 min if wanted |
 | Commit history groups by concern | D6 and D7 land in one commit rather than as separate behavioral changes | cosmetic; files already existed in final form when the repo was initialised |
 | `LICENSE` carries only upstream's copyright line | the port author may wish to add their own attribution line | one-line change if desired |
 
-### What completing the Python bridge requires
+### What would extend the bridge further
 
-Not attempted; recorded so the remaining work is costed rather than vague.
+Infrastructure is **done** (see BRIDGE.md). What remains, costed:
 
-1. **Infrastructure** — `pyo3` + `maturin`, `pyproject.toml`,
-   `crate-type = ["cdylib"]`, a `#[pymodule]`. The wheel must install under the
-   distribution name `semantic_version`, because upstream's `__init__.py` calls
-   `importlib.metadata.version("semantic_version")` and raises
-   `PackageNotFoundError` otherwise.
-2. **Phase 1 API gaps** blocking even the Version-scoped tests: `partial=True`,
-   the kwargs constructor, `__repr__` emitting `Version('1.2.3')`, `__iter__`,
-   `precedence_key` as a property, and rich comparisons returning
-   `NotImplemented` for non-`Version` operands so `test_invalid_comparisons`
-   gets its `TypeError`.
-3. **Phase 2** — 48 of 70 tests need `Spec`/`SimpleSpec`/`NpmSpec`/`SpecItem`/
-   `Range`/`coerce`, or Django.
+1. **`partial=True`** — unlocks 4 tests. The largest single win, but it touches
+   core parsing (`partial_version_re`, `None` components, a different `__str__`
+   branch), so it is not a bridge-only change.
+2. **Kwargs constructor** — unlocks 1 test (`test_kwargs`). Bridge-local plus a
+   core constructor accepting prerelease/build.
+3. **`precedence_key`** — unlocks 1 test, but doing it *honestly* means porting
+   `MaxIdentifier`/`NumericIdentifier`/`AlphaIdentifier` with Python ordering
+   semantics, not just any sortable key.
+4. **`test_subclass`** — needs `self.__class__`-style construction through
+   `#[pyclass(subclass)]`; awkward in PyO3 and low value.
+5. **Phase 2** — the other 48 tests need `Spec`/`SimpleSpec`/`NpmSpec`/
+   `SpecItem`/`Range`/`coerce`, or Django.
 
 ### Environment note
 

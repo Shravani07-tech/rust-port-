@@ -20,6 +20,23 @@ parsing behavior — several choices here are deliberate and counter-idiomatic.
 | Dependencies | **none** — the crate has zero third-party dependencies |
 | Python 3 | *only* to regenerate the differential corpus; not needed to build or test |
 
+## Upstream Python tests
+
+A minimal PyO3 bridge runs the **original, unmodified** upstream test suite
+against this Rust implementation:
+
+```powershell
+.\bridge\build_and_test.ps1
+```
+
+```
+supported   : 14 run, 14 passed, 0 failed, 0 errored
+unsupported : 8 reported, not implemented
+```
+
+The bridge is a separate crate containing no version logic; the core is
+untouched. See [BRIDGE.md](BRIDGE.md).
+
 ## Demo
 
 ```sh
