@@ -150,9 +150,11 @@ inconsistent operators, the exact error precedence. A spec-conformant crate
 would get several of those wrong on purpose.
 
 **Q12. How much faster is it than Python?**
-Measured on identical inputs and hardware: parse ~12×, comparison ~50–84×,
-`next_major` ~1250×. Caveats in §7 — it's a microbenchmark, and the big
-`next_major` ratio is partly because Python re-validates on construction.
+Medians over 7 runs on identical inputs and hardware: parsing roughly an order
+of magnitude, comparison roughly two, `next_major` roughly three. Don't quote
+tighter than that — the development machine is a 2-core mobile CPU and run-to-run
+spread reached ~300%. The `next_major` gap is partly because Python re-validates
+on construction. Full method and caveats in §7.
 
 **Q13. What are the known divergences?**
 Two. Non-ASCII digits (Python accepts `١.٢.٣` via `\d`; we're ASCII-only per the
@@ -368,24 +370,42 @@ needs no Python. Python is required only to regenerate it or run the bridge.
 
 ### Performance
 
-Measured on the same machine, same 10 inputs. Python: CPython 3.11.9 via
-`timeit`. Rust: release build via `examples/bench.rs`.
+**Method.** 7 whole-process runs of each implementation, same 10 inputs, same
+machine. Figures are **medians**; ratios are rounded to one significant figure
+because the underlying measurements are noisy.
 
-| operation | Python | Rust | ratio |
+- Rust: `cargo run --release --example bench` — 20,000 iterations × 10 inputs per operation
+- Python: `timeit` on upstream `base.py` — 2,000 iterations × 10 inputs per operation
+- Environment: Intel i5-6200U (2C/4T, mobile), Windows 11, balanced power plan,
+  rustc 1.97.1 `x86_64-pc-windows-gnu`, CPython 3.11.9
+
+| operation | Python (median) | Rust (median) | ratio |
 | --- | --- | --- | --- |
-| parse | 7764 ns | 619 ns | **12.5×** |
-| `str()` / `Display` | 1443 ns | 462 ns | **3.1×** |
-| `<` (precedence) | 176 ns | 3.6 ns | **49×** |
-| `==` | 202 ns | 2.4 ns | **84×** |
-| `next_major()` | 3753 ns | 3.0 ns | **1250×** |
-| `truncate()` | 4844 ns | 12.3 ns | **394×** |
-| parse → `str()` | 9804 ns | 1128 ns | **8.7×** |
+| parse | 11,900 ns | 825 ns | ~14× |
+| `str()` / `Display` | 1,580 ns | 594 ns | ~3× |
+| `<` (precedence) | 190 ns | 3.7 ns | ~50× |
+| `==` | 302 ns | 3.5 ns | ~90× |
+| `next_major()` | 4,830 ns | 4.9 ns | ~1000× |
+| `truncate()` | 4,660 ns | 13.5 ns | ~350× |
+| parse → `str()` | 14,600 ns | 1,630 ns | ~9× |
 
-**Read these honestly.** It's a microbenchmark: single-threaded, wall-clock, no
-statistical treatment. The enormous `next_major` and `truncate` ratios are
-partly an artifact — Python rebuilds a `Version` through its validating
-constructor, while Rust constructs a struct directly. The parse and comparison
-figures are the representative ones.
+**Confidence: low on absolute numbers, high on orders of magnitude.**
+
+The development machine is a 2-core mobile CPU with frequency scaling, and it is
+not suitable for precise benchmarking. Across the 7 runs, spread
+(`(max−min)/median`) reached **19%–298%** on the Rust side and **61%–289%** on
+the Python side. Individual figures should not be quoted to two significant
+figures; the ratios are stable only as orders of magnitude.
+
+Two further caveats:
+
+- The large `next_major` and `truncate` ratios are partly an artifact — Python
+  rebuilds a `Version` through its validating constructor
+  (`base.py:133` → `_validate_kwargs`), while Rust constructs a struct directly.
+- Parse and comparison are the representative operations.
+
+A defensible summary: **parsing is roughly an order of magnitude faster,
+comparison roughly two, and operations that rebuild a `Version` roughly three.**
 
 ---
 

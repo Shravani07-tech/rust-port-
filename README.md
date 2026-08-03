@@ -65,13 +65,16 @@ cargo run --release --example bench
 ```
 
 A dependency-free micro-benchmark over parsing, `Display`, comparison, and
-bumping. **Build with `--release`** — a debug build is roughly an order of
-magnitude slower and the numbers are meaningless.
+bumping. **Build with `--release`** — measured across repeated runs, a debug
+build is **3–12× slower** depending on the operation (cheap comparisons suffer
+most; parsing least).
 
 It is a rough timing harness, not a rigorous benchmark: single-threaded,
-wall-clock, no statistical treatment, and no cross-language claim is made
-against the Python original. Use it to spot a regression in the same
-environment, not to quote absolute figures.
+wall-clock, and no statistical treatment beyond a median. On the development
+machine — a 2-core mobile CPU on a balanced power plan — repeated runs of the
+*same* binary varied by up to ~300% on the cheapest operations. Treat the
+output as indicative only, and compare like-for-like on one machine rather than
+quoting absolute figures.
 
 ## Test
 

@@ -8,7 +8,12 @@
 //! notice a regression on the same machine, not to quote absolute figures.
 //!
 //! Build with `--release`. A debug build carries overflow checks and no
-//! inlining, and runs roughly an order of magnitude slower.
+//! inlining; measured across repeated runs it is 3-12x slower depending on the
+//! operation.
+//!
+//! Expect noise. On a 2-core mobile CPU with frequency scaling, repeated runs
+//! of the same binary varied by up to ~300% on the cheapest operations. Take a
+//! median over several runs before believing any single number.
 
 use std::hint::black_box;
 use std::time::Instant;
