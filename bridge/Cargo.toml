@@ -1,0 +1,23 @@
+# Python bridge. Deliberately a SEPARATE crate with its own workspace root, so
+# the core crate's manifest and logic are untouched by any of this.
+#
+# pyo3 is pinned to 0.24 on purpose: 0.25+ link CPython via rustc's `raw-dylib`,
+# which on the x86_64-pc-windows-gnu host requires GNU `dlltool` *and* `as`.
+# rustup ships dlltool but no assembler, so raw-dylib cannot work here. 0.24
+# links against Python's own import library instead, which needs neither.
+[package]
+name = "semantic-version-py"
+version = "0.1.0"
+edition = "2021"
+description = "PyO3 bridge exposing the Phase 1 Version API to Python"
+license = "BSD-2-Clause"
+
+[workspace]
+
+[lib]
+name = "_semver_rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+semantic-version = { path = ".." }
+pyo3 = { version = "0.24", features = ["extension-module"] }

@@ -1,2 +1,8 @@
 /target
 **/*.rs.bk
+
+# bridge build artifacts
+/bridge/target
+/bridge/_ext
+/bridge/_upstream_run
+**/__pycache__/
