@@ -50,8 +50,28 @@ absent, sorting, bumping/truncation, and both known divergences.
 ## Build
 
 ```sh
-cargo build
+cargo build              # debug
+cargo build --release    # optimised
 ```
+
+Debug builds keep integer overflow checks on, which is what you want while
+developing: `next_major()` on a `u64::MAX` major panics loudly instead of
+wrapping silently (see [DECISIONS.md](DECISIONS.md) D9 / X3).
+
+## Benchmark
+
+```sh
+cargo run --release --example bench
+```
+
+A dependency-free micro-benchmark over parsing, `Display`, comparison, and
+bumping. **Build with `--release`** — a debug build is roughly an order of
+magnitude slower and the numbers are meaningless.
+
+It is a rough timing harness, not a rigorous benchmark: single-threaded,
+wall-clock, no statistical treatment, and no cross-language claim is made
+against the Python original. Use it to spot a regression in the same
+environment, not to quote absolute figures.
 
 ## Test
 
@@ -144,8 +164,10 @@ versions.sort_by(Version::cmp_with_build);
 src/lib.rs              crate root, re-exports
 src/version.rs          Version, ParseError, TruncateLevel, and all unit tests
 examples/demo.rs        runnable tour (cargo run --example demo)
+examples/bench.rs       micro-benchmark (cargo run --release --example bench)
+bridge/                 PyO3 bridge + upstream Python test runner
 tests/differential.rs   differential tests against recorded Python behavior
-tests/corpus.tsv        3903 recorded cases (generated; committed)
+tests/corpus.tsv        5558 recorded cases (generated; committed)
 tools/gen_corpus.py     corpus generator + upstream fixture verifier
 EQUIVALENCE_REPORT.md   full API/rule/corpus/test equivalence evidence
 DECISIONS.md            engineering decisions and known divergences

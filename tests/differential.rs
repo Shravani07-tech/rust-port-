@@ -19,7 +19,7 @@ use std::collections::{BTreeSet, HashSet};
 const CORPUS: &str = include_str!("corpus.tsv");
 
 /// Parse inputs where the Rust port is *known* to differ from Python, with the
-/// exact divergence asserted. Listed in CHANGELOG.md as X2 and X3.
+/// exact divergence asserted. Documented as X2 and X3 in DECISIONS.md.
 ///
 /// Each entry is (input, python_kind, rust_kind). An entry that stops diverging
 /// fails the test, so this list cannot silently rot.
@@ -150,7 +150,7 @@ fn differential_parse_matches_python() {
             assert_eq!(
                 (py_kind, rust_kind),
                 (*expect_py, *expect_rust),
-                "known divergence for {:?} changed; update CHANGELOG.md",
+                "known divergence for {:?} changed; update DECISIONS.md",
                 input
             );
             continue;

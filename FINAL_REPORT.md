@@ -14,8 +14,10 @@ A zero-dependency Rust crate implementing the core `Version` type:
 | `Version` struct, `ParseError`, `FromStr`, `Display`, comparison | `src/version.rs` |
 | Crate root and re-exports | `src/lib.rs` |
 | Differential tests against recorded Python behavior | `tests/differential.rs` |
-| Recorded upstream behavior, 3903 cases | `tests/corpus.tsv` |
+| Recorded upstream behavior, 5558 cases | `tests/corpus.tsv` |
 | Corpus generator and upstream fixture verifier | `tools/gen_corpus.py` |
+| PyO3 bridge + upstream Python test runner | `bridge/` |
+| Runnable tour and micro-benchmark | `examples/demo.rs`, `examples/bench.rs` |
 | Full equivalence evidence (API map, rules, corpus, coverage) | `EQUIVALENCE_REPORT.md` |
 | PyO3 bridge and upstream Python test results | `BRIDGE.md` |
 | Decisions, divergences, rationale | `DECISIONS.md` |
@@ -86,7 +88,7 @@ cannot meet. This is X3 propagating into `next_*`; see DECISIONS.md D9.
 ### Reproducibility
 
 Regenerating the corpus from upstream produces a **byte-identical** file to the
-committed one, and the fixture verifier confirms all 10 upstream fixture groups
+committed one, and the fixture verifier confirms all 13 upstream fixture groups
 are unchanged.
 
 ---
@@ -229,7 +231,7 @@ ordinary `cargo test` works normally, as confirmed by the clean-checkout runs.
 | 3 | `cargo clippy --all-targets -D warnings` passes | PASS | exit 0 on clean checkout |
 | 4 | `cargo test` passes | PASS | 30 passed, 0 failed |
 | 5 | All known divergences documented | PASS | X2, X3 in `DECISIONS.md`, asserted in `KNOWN_DIVERGENCES` |
-| 6 | `DECISIONS.md` complete | PASS | D1–D8, X1–X3, exclusions, upstream confirmation |
+| 6 | `DECISIONS.md` complete | PASS | D1–D9, X1–X3, exclusions; B1–B6 in EQUIVALENCE_REPORT |
 | 7 | `README.md` has build and run instructions | PASS | build, test, lint, regenerate, usage; examples compile-verified |
 | 8 | LICENSE attribution correct | PASS | BSD-2-Clause with upstream notice retained per clause 1; derivative status stated |
 | 9 | No accidental debug code | PASS | no `dbg!`/`println!`/`eprintln!`/`todo!`/`unimplemented!`; two `panic!` calls are `#[cfg(test)]` assertion helpers |
@@ -256,4 +258,23 @@ refactored.
    `DECISIONS.md` as the single authoritative source, eliminating duplicated
    content that could drift.
 4. **Corrected a stale figure** — D6 cited 1681 comparison pairs from before the
-   corpus grew; the current figure is 3600.
+   corpus grew.
+
+### Fixes applied during the later documentation audit
+
+Documentation and comments only; no logic changed.
+
+1. **Stale figures refreshed** — `CHANGELOG` still reported 3903 corpus rows and
+   25 tests; `FINAL_REPORT` reported 3903 cases and 10 fixture groups; `README`
+   reported 3903. Current values are 5558 rows, 30 tests, 13 fixture groups.
+2. **`CHANGELOG` was three work items behind** — it ended at the first release
+   audit, with no entry for D9, the demo, the PyO3 bridge, or
+   `EQUIVALENCE_REPORT`. Those entries were added.
+3. **`DECISIONS` ordering** — D9 appeared before D8; reordered.
+4. **Stale code comments** — `tests/differential.rs` directed readers to
+   `CHANGELOG.md` for X2/X3, which now live in `DECISIONS.md`.
+5. **Missing build/benchmark instructions** — added a release-build note
+   (debug keeps overflow checks, which matters for `next_major` per D9/X3) and
+   `examples/bench.rs`, with explicit limits on what its numbers mean.
+6. **Cross-references** — `DECISIONS` now points at the bridge decisions
+   (B1–B6) rather than leaving them undiscoverable from the decision record.

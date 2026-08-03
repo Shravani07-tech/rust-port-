@@ -180,8 +180,13 @@ fn main() {
     println!("divergences, so they fail the suite if they ever stop diverging.");
 
     rule("Validation");
-    println!("30 tests: 23 unit + 7 differential");
+    println!("30 Rust tests   : 23 unit + 7 differential");
     println!("5558 corpus cases recorded by executing the original base.py");
-    println!("  cargo test");
+    println!("14 upstream Python tests run against this code via the PyO3 bridge");
+    println!("                  (14 passed; 8 more reported as unsupported)");
+    println!();
+    println!("  cargo test                      # Rust suite");
+    println!("  .\\bridge\\build_and_test.ps1     # original Python tests");
+    println!("  cargo run --release --example bench");
     println!("  python tools/gen_corpus.py ../source-original tests/corpus.tsv");
 }

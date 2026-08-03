@@ -3,7 +3,8 @@
 Chronological log for the Rust port of `rbarrois/python-semanticversion`.
 
 Rationale for each decision lives in [DECISIONS.md](DECISIONS.md), which is
-authoritative; entries here refer to it by ID (D1–D8, X1–X3).
+authoritative; entries here refer to it by ID (D1–D9, X1–X3). Bridge decisions
+(B1–B6) are tabulated in [EQUIVALENCE_REPORT.md](EQUIVALENCE_REPORT.md).
 
 ---
 
@@ -19,13 +20,15 @@ MSVC was absent, and the GNU host bundles its own linker).
 | `cargo build` (clean checkout) | clean |
 | `cargo fmt --check` | clean |
 | `cargo clippy --all-targets -- -D warnings` | clean |
-| `cargo test` | 25 passed, 0 failed |
+| `cargo test` | 30 passed, 0 failed |
+| `cargo run --example demo` | exit 0 |
+| upstream Python tests via bridge | 14 run, 14 passed, 8 reported unsupported |
 
 Behavior is checked against upstream by **execution**, not by reading.
 `tools/gen_corpus.py` loads `base.py` directly and records what it actually does
-across 3903 corpus rows — 79 upstream fixtures, 143 parse inputs, 81 field
-breakdowns, and all 3600 ordered pairs of 60 versions. `tests/differential.rs`
-asserts the port reproduces it.
+across 5558 corpus rows — 90 upstream fixtures, 154 parse inputs, 92 field
+breakdowns, 89 bump results, 92 truncation results, and all 5041 ordered pairs
+of 71 versions. `tests/differential.rs` asserts the port reproduces it.
 
 Regenerate (not needed to build or test; the corpus is committed):
 
@@ -67,6 +70,30 @@ files, checked four ways. Both divergences accepted as permanent.
 required for a derivative work), `README.md`, `DECISIONS.md`, and
 `FINAL_REPORT.md`. Verified clean-checkout build, README examples compile, and
 upstream repository is unmodified.
+
+**`next_major`/`next_minor`/`next_patch` and `truncate`** (D9). Closed the
+largest remaining Version-scoped behavioral gap. Added `N` and `T` corpus rows
+recording upstream's results, and imported the three inline fixture groups.
+Corpus 3903 → 5558 rows; tests 25 → 30.
+
+**Runnable demo added.** `cargo run --example demo` — a seven-part tour whose
+every printed value is covered by the differential suite.
+
+**PyO3 bridge added.** Executes the original, unmodified upstream test suite
+against the Rust implementation for the first time: 14 run, 14 passed, 8
+reported as unsupported rather than made to pass. The bridge is a separate crate
+containing no version logic; `git diff HEAD -- src/ Cargo.toml` is empty. See
+[BRIDGE.md](BRIDGE.md).
+
+**`EQUIVALENCE_REPORT.md` added.** Consolidated equivalence evidence: API
+mapping derived by introspecting both implementations, comparison and parser
+rules with spec citations, error behavior, corpus statistics, coverage,
+divergences, and rationale for all 15 decisions.
+
+**Documentation audit.** Refreshed stale figures across `CHANGELOG`,
+`FINAL_REPORT`, and `README`; reordered `DECISIONS` so D8 precedes D9; corrected
+two code comments that pointed at `CHANGELOG.md` for X2/X3 after those moved to
+`DECISIONS.md`; added benchmark and release-build instructions.
 
 ### Resolved blockers
 
