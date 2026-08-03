@@ -169,6 +169,7 @@ bridge/                 PyO3 bridge + upstream Python test runner
 tests/differential.rs   differential tests against recorded Python behavior
 tests/corpus.tsv        5558 recorded cases (generated; committed)
 tools/gen_corpus.py     corpus generator + upstream fixture verifier
+DEMO_PACKAGE.md         demo script, judge Q&A, architecture, roadmap
 EQUIVALENCE_REPORT.md   full API/rule/corpus/test equivalence evidence
 DECISIONS.md            engineering decisions and known divergences
 BRIDGE.md               PyO3 bridge and upstream Python test results
